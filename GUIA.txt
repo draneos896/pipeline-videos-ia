@@ -1,0 +1,104 @@
+CÓMO ARMO MIS VIDEOS CON IA — guía del pipeline
+================================================
+
+Videos verticales de ~1 minuto, con modelos abiertos en ComfyUI sobre una GPU de 16 GB.
+Voz y música con ElevenLabs. Montaje con ffmpeg + Python.
+
+
+CONTENIDO DE ESTE ZIP
+---------------------
+  GUIA.txt                                      esta guía
+  grafo/qwen_image21_texto_a_imagen_GRAFO.json  imágenes clave (grafo visual de ComfyUI)
+  grafo/ltx25_imagen_a_video_camara_fija_GRAFO.json  animación (grafo visual)
+  api/qwen_image21_texto_a_imagen.json          lo mismo en formato API
+  api/ltx25_imagen_a_video_camara_fija.json     lo mismo en formato API
+
+  - "grafo": arrastrarlo a ComfyUI, aparece con cajitas y cables.
+  - "api": el formato que se manda por la API de ComfyUI (scripts). Es el que yo uso de verdad;
+    si el grafo no abre bien en tu versión, usá este.
+
+
+1. GUION
+--------
+- La historia dividida en 8-9 escenas de 5 a 10 s cada una.
+- Por escena, tres cosas: qué se ve (prompt de imagen), qué se mueve (prompt de animación)
+  y qué dice el narrador.
+- Una frase de narración no debería pasar de ~10 s (lo que dura un clip).
+- Al final, 4-5 s para un cartel con el título.
+
+
+2. VOZ, MÚSICA Y EFECTOS
+------------------------
+- Narración con ElevenLabs (modelo v3), un archivo por frase: así se rehace una sola.
+- Música de fondo generada por IA. Pedila un poco más larga que el video y con volumen
+  parejo ("steady medium loudness, keeps playing all the way through, never stops early"):
+  a veces se apaga antes de tiempo.
+- Videoclips: ElevenLabs Music genera la canción CON LETRA y devuelve el tiempo de cada
+  palabra cantada -> karaoke exacto sin alinear nada.
+
+
+3. IMÁGENES CLAVE  (workflow qwen_image21_texto_a_imagen)
+-------------------------------------------------------
+- Qwen-Image 2.1 en int8, 768x1344 (9:16), 25 pasos, cfg 1, euler / simple.
+- Un ESTILO fijo al principio de todos los prompts
+  (ej. "children's picture book gouache illustration, visible brush strokes").
+- Si hay personaje, describirlo con las mismas palabras en todas las escenas.
+- 2 semillas por escena y elegir la mejor.
+- Cerrar el prompt con: "No text, no letters, no logos, no watermark, no border".
+
+
+4. ANIMACIÓN  (workflow ltx25_imagen_a_video_camara_fija)
+-------------------------------------------------------
+- LTX-2.5 22B distilled en nvfp4 (4 bits, ~11 GB): imagen -> video, 704x1280, 24 fps.
+- LoRA de cámara estática de LTX-2 (nodo LoraLoaderModelOnly): evita zooms y movimientos raros.
+- La misma imagen guía el PRIMER cuadro (fuerza 1.0) y el ÚLTIMO (fuerza 0.3, nodos LTXVAddGuide).
+  Así el personaje no se deforma ni cambia al final del clip.
+- "length" = cantidad de cuadros, múltiplo de 8 + 1:  97 ≈ 4 s, 145 ≈ 6 s, 241 ≈ 10 s.
+  Poné el mismo número en EmptyLTXVLatentVideo y en LTXVEmptyLatentAudio.
+- Prompt de animación corto: qué se mueve + "everything stays [tu estilo], nothing turns
+  photorealistic or 3D". Empezar con "Static shot, the camera stays at the same distance..."
+- Tarda ~1,5 a 3 min por clip.
+
+
+5. REVISIÓN
+-----------
+- Mirar el ÚLTIMO cuadro de cada clip: ahí aparecen las deformaciones.
+- Lo que sale mal se repite con otra semilla; no se arregla en edición.
+
+
+6. MONTAJE  (ffmpeg + Python)
+-----------------------------
+- Escalar los clips a 1080x1920 y unirlos en orden.
+- Mezclar voz + música + efectos; la música baja sola cuando habla el narrador
+  (ffmpeg "sidechaincompress").
+- Subtítulos karaoke: la palabra se ilumina mientras se dice. Los tiempos salen de la
+  alineación forzada de ElevenLabs (audio + texto exacto de la frase).
+- Nivelar el audio a -14 LUFS (estándar de redes).
+- Cartel final con el título.
+- Una versión de menos de 30 MB para compartir por celular.
+
+
+TIEMPOS
+-------
+- Guion: ~10 min
+- Generación (imágenes + animación + montaje): ~20-25 min por video de 1 minuto
+- Si hay que rehacer imágenes o clips: +15-30 min
+
+
+QUÉ HACE FALTA
+--------------
+- ComfyUI reciente, con los nodos de LTX-2.5 y de Qwen-Image 2.1.
+- Los modelos (los nombres de archivo de los workflows son los míos: cambialos por los tuyos):
+    Qwen-Image 2.1 (int8) + su codificador de texto Qwen3-VL 8B + su VAE
+    LTX-2.5 22B distilled (nvfp4) + codificador Gemma 12B para LTX + VAE de video y de audio
+    LoRA "camera control static" de LTX-2
+- En 16 GB entra todo usando versiones cuantizadas (int8 / fp8 / nvfp4): ComfyUI descarga cada
+  modelo a la RAM cuando termina de usarlo.
+
+
+CONSEJOS
+--------
+- Estilo, personaje y prompts consistentes valen más que un modelo más grande.
+- Si el video es educativo, revisar los datos del guion: la IA los inventa con mucha seguridad.
+- Formatos que funcionan: top 5, "¿qué pasaría si...?", mitos y leyendas, líneas de tiempo,
+  noticiero de parodia, videoclip con karaoke.
